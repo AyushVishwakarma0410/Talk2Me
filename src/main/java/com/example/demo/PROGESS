@@ -1,0 +1,11 @@
+1. Day 1
+    DELETED WHOLE PROJECT, didn't knew what was happening
+    Created a new project and started working slowly, learned the workflow of JSON DATA -> Controller -> Service ->
+                                                                              Service
+
+2. DAY 2
+    Implemented temporary Storage ( a list ).
+    Project started working and two people can talk using different tabs though
+
+3. Day 3
+    Bringing JPA -> java persistence API to store data into database

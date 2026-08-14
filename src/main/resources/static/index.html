@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head >
+    <style>
+        body { font-family: sans-serif; background: #f0f2f5; display: flex; justify-content: center; padding: 20px; }
+        #chat-page { background: white; padding: 20px; border-radius: 10px; shadow: 0 2px 10px rgba(0,0,0,0.1); width: 300px; }
+        input { width: 100%; margin-bottom: 10px; padding: 8px; border: 1px solid #ddd; border-radius: 5px; }
+        button { width: 100%; background: #007bff; color: white; border: none; padding: 10px; border-radius: 5px; cursor: pointer; }
+        ul { list-style: none; padding: 0; margin-top: 20px; border-top: 1px solid #eee; }
+        li { padding: 10px; border-bottom: 1px dotted #ccc; font-size: 14px; }
+    </style>
+    <title>Simple Java Chat</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.0/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+<div id="chat-page">
+    <input type="text" id="name" placeholder="Enter your name" />
+    <input type="text" id="message" placeholder="Type a message..." />
+    <button onclick="sendMessage()">Send</button>
+    <ul id="messageArea"></ul> </div>
+
+<script>
+    var stompClient = null;
+
+    // 1. Connect to the "Switchboard" we made in Java
+    var socket = new SockJS('/chat-socket');
+    stompClient = Stomp.over(socket);
+
+    // NEW: This runs as soon as the page finishes loading
+    window.onload = function() {
+        // 1. Call the "History" endpoint we made in the ChatService/Controller
+        fetch('/history')
+            .then(response => {
+                if (!response.ok) throw new Error("History not found");
+                return response.json();
+            })
+            .then(messages => {
+                // 2. For every old message, call our display function
+                messages.forEach(msg => {
+                    showChatMessage(msg);
+                });
+            })
+            .catch(error => console.log("Note: No history found yet."));
+    };
+    stompClient.connect({}, function (frame) {
+        console.log('Connected: ' + frame);
+
+        // 2. Start listening to the "Loudspeaker"
+        stompClient.subscribe('/topic/messages', function (response) {
+            showChatMessage(JSON.parse(response.body));
+        });
+    });
+
+    function sendMessage() {
+        var name = document.getElementById('name').value;
+        var content = document.getElementById('message').value;
+
+        // 3. Send the message to the "In-Box" (/app/hello)
+        stompClient.send("/app/hello", {}, JSON.stringify({'sender': name, 'content': content}));
+        document.getElementById('message').value = ''; // Clears the box for the next message
+    }
+
+    function showChatMessage(message) {
+    var node = document.createElement("LI");
+
+    // We create a small span for the time to make it look distinct
+    var timeSpan = document.createElement("span");
+    timeSpan.style.color = "#888";
+    timeSpan.style.fontSize = "10px";
+    timeSpan.style.marginRight = "8px";
+
+    // If the message has a timestamp, use it; otherwise, use current time
+    var timeText = message.formattedTime ? message.formattedTime : "Just now";
+    timeSpan.appendChild(document.createTextNode("[" + timeText + "] "));
+
+    var contentText = document.createTextNode(message.sender + ": " + message.content);
+
+    node.appendChild(timeSpan);
+    node.appendChild(contentText);
+    document.getElementById("messageArea").appendChild(node);
+}
+</script>
+</body>
+</html>

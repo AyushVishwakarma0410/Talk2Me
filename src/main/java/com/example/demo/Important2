@@ -1,0 +1,20 @@
+📋 The Lifecycle of a Slip (Model)
+Imagine a customer (the User) sends a message. Here is the play-by-play:
+
+1. The Waiter (Controller) creates the Slip
+    When the user sends data (JSON) to the server, Spring Boot acts as the "Pen." It automatically creates a new ChatMessage() and uses the Setters to fill it out based on what the user sent.
+
+    The Action: The Waiter now holds a filled-in Slip.
+    The Goal: The Waiter's only job is to make sure the Slip exists and then hand it to the Chef.
+
+2. The Hand-off
+    The Waiter calls a method in the Service: chatService.process(mySlip).
+
+3. The Chef (Service) reads the Slip
+    The Chef receives the Slip. Now the Chef uses the Getters.
+
+    The Action: mySlip.getContent()
+    The Logic: The Chef reads the content. If the Chef sees a "bad word," they might use a Setter (mySlip.setContent("***")) to censor it before saving it.
+
+4. The Filing Cabinet (Database/Repository)
+    Finally, the Chef hands the Slip to the dishwasher/clerk (The Repository) to put it in the filing cabinet (SQL Database) so it’s recorded forever.

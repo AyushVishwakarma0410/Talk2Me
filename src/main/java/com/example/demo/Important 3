@@ -1,0 +1,39 @@
+1. @Request body is responsible to converting json data to objects of JAVA
+2. Suppose I am a customer, then i will send JSON data
+{
+"sender" : "Ayush",
+"content" : "Hey , what's up?"
+}
+this is the json data
+
+
+3. @RequestBody work
+   chatMessage message, an object containing two fields sender and content
+String sender = "Ayush"
+String content = "Hey , what's up?"
+
+gets decided automatically ?
+
+
+
+
+=======================================================================================================================
+
+Think of Spring Boot as a very smart assistant standing between you (the Customer) and the Java code. It sees the "napkin" you handed over (the JSON) and the "Empty Slip" (the ChatMessage object) and does the work for you.
+
+How the "Decision" happens
+The moment your Controller method is triggered, Spring looks at the Keys in your JSON and the Field Names in your Java class.
+
+The Matchmaker: It sees "sender" in the JSON and looks for private String sender in your ChatMessage class.
+
+The Action: Since they match, it automatically calls message.setSender("Ayush").
+
+The Repeat: It sees "content" in the JSON, finds private String content, and calls message.setContent("Hey, what's up?").
+
+By the time you write your first line of code inside the sendMessage method, the object is already "inflated" with your data.
+
+⚠️ Two "Golden Rules" for this to work:
+For this "automatic decision" to happen without errors, you must follow two rules:
+
+Names Must Match: If your JSON says "user": "Ayush" but your Java class says private String sender, Spring will get confused. It will create the object, but the sender field will be null because it couldn't find a match.
+Getters/Setters Must Exist: Spring uses your Setters to put the data into the object. If you forget to write setSender(), Spring won't be able to "fill in" that part of the slip.
