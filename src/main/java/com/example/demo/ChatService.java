@@ -64,8 +64,14 @@ import java.util.List;
 @Service
 public class ChatService {
 
-    @Autowired
-    private ChatRepository chatRepository; // The Filing Cabinet
+//    @Autowired
+    private final ChatRepository chatRepository; // The Filing Cabinet
+
+    ChatService(ChatRepository chatRepository){
+        this.chatRepository = chatRepository;
+
+    }
+
 
     public void processMessage(ChatMessage message) {
         // Instead of allMessages.add(message)...

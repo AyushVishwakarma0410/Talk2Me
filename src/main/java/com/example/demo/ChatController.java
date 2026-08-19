@@ -10,6 +10,24 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 
 
 import java.util.List;
+/*
+
+Your interface
+
+ChatRepository
+      ↓
+extends JpaRepository
+      ↓
+Spring Data JPA detects it
+      ↓
+Spring creates an implementation/proxy at runtime
+      ↓
+That implementation is registered as a Spring Bean
+      ↓
+@Autowired can inject it
+
+
+*/
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -74,8 +92,18 @@ import java.util.List;
 @Controller
 public class ChatController {
 
-    @Autowired
-    private ChatService chatService;
+
+    // before it was field injection
+//    @Autowired
+    private final ChatService chatService;
+
+
+    // now its constructor injection, why ?
+    // because now a Chat controller obj cannot be created with chatService object
+    // this helps in unit testing.
+    ChatController(ChatService chatService){
+        this.chatService = chatService;
+    }
 
     // --- WEBSOCKET PART ---
     @MessageMapping("/hello")
@@ -93,4 +121,3 @@ public class ChatController {
         return chatService.getFullHistory();
     }
 }
-
