@@ -152,10 +152,12 @@
 
 <script>
     var stompClient = null;
+    var currentUsername = "";
 
     function connect() {
         var socket = new SockJS('/chat-socket');
         stompClient = Stomp.over(socket);
+
         stompClient.connect({}, function (frame) {
             console.log('Connected: ' + frame);
 
@@ -166,7 +168,22 @@
             stompClient.subscribe('/topic/messages', function (chatMessage) {
                 showChatMessage(JSON.parse(chatMessage.body));
             });
+
+            // 3. Register user with session if name is filled prior to connect
+            sendJoinNotification();
         });
+    }
+
+    function sendJoinNotification() {
+        var sender = document.getElementById('senderInput').value.trim();
+        if (sender && stompClient && stompClient.connected) {
+            currentUsername = sender;
+            var joinMessage = {
+                sender: sender,
+                type: 'JOIN'
+            };
+            stompClient.send("/app/chat.addUser", {}, JSON.stringify(joinMessage));
+        }
     }
 
     function fetchHistory() {
@@ -186,6 +203,11 @@
             return;
         }
 
+        // Send JOIN notification first if user hasn't registered yet
+        if (sender !== currentUsername) {
+            sendJoinNotification();
+        }
+
         var chatMessage = {
             sender: sender,
             content: content
@@ -203,48 +225,66 @@
 
     function showChatMessage(message) {
         var messageArea = document.getElementById("messageArea");
-        var currentUsername = document.getElementById('senderInput').value.trim();
 
-        // Container div for bubble
+        // Handle System Notifications (JOIN / LEAVE)
+        if (message.type === 'JOIN' || message.type === 'LEAVE') {
+            var systemDiv = document.createElement("div");
+            systemDiv.style.textAlign = "center";
+            systemDiv.style.margin = "8px 0";
+            systemDiv.style.fontSize = "0.8rem";
+            systemDiv.style.color = "#666";
+            systemDiv.style.fontStyle = "italic";
+
+            systemDiv.textContent = message.content;
+            messageArea.appendChild(systemDiv);
+            messageArea.scrollTop = messageArea.scrollHeight;
+            return;
+        }
+
+        // Regular Chat Messages (Bubble Logic)
+        var senderInputVal = document.getElementById('senderInput').value.trim();
         var bubble = document.createElement("div");
         bubble.classList.add("message-bubble");
 
-        // Align Right if Sent by current user, Left if Received from others
-        if (currentUsername && message.sender.toLowerCase() === currentUsername.toLowerCase()) {
+        if (senderInputVal && message.sender.toLowerCase() === senderInputVal.toLowerCase()) {
             bubble.classList.add("sent");
         } else {
             bubble.classList.add("received");
         }
 
-        // Sender Header
         var senderDiv = document.createElement("div");
         senderDiv.classList.add("sender-name");
         senderDiv.textContent = message.sender;
 
-        // Content
         var contentDiv = document.createElement("div");
         contentDiv.classList.add("message-text");
         contentDiv.textContent = message.content;
 
-        // Formatted Time Stamp
         var timeDiv = document.createElement("div");
         timeDiv.classList.add("message-time");
-        var timeText = message.formattedTime ? message.formattedTime : "";
-        timeDiv.textContent = timeText;
+        timeDiv.textContent = message.formattedTime ? message.formattedTime : "";
 
-        // Assemble bubble
         bubble.appendChild(senderDiv);
         bubble.appendChild(contentDiv);
         bubble.appendChild(timeDiv);
 
         messageArea.appendChild(bubble);
-
-        // Auto-scroll to the bottom of the message area
         messageArea.scrollTop = messageArea.scrollHeight;
     }
 
-    // Connect on page load
-    window.onload = connect;
+    // Attach DOM event listeners and connect on page load
+    window.onload = function() {
+        var senderInput = document.getElementById('senderInput');
+        if (senderInput) {
+            senderInput.addEventListener('blur', function() {
+                var newSender = this.value.trim();
+                if (newSender && newSender !== currentUsername) {
+                    sendJoinNotification();
+                }
+            });
+        }
+        connect();
+    };
 </script>
 
 </body>

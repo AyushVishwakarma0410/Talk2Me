@@ -2,7 +2,9 @@ package com.example.demo;
 
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.SendTo;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 
@@ -71,11 +73,12 @@ import java.util.List;
 //        return message;
 //    }
 
-@Controller
+@RestController
 public class ChatController {
 
     @Autowired
     private ChatService chatService;
+
 
     // --- WEBSOCKET PART ---
     @MessageMapping("/hello")
@@ -91,6 +94,20 @@ public class ChatController {
     @ResponseBody // Important: This tells Spring to return Data, not an HTML page
     public List<ChatMessage> getHistory() {
         return chatService.getFullHistory();
+    }
+
+    // NEW: Handles user joining and saves username to WebSocket session
+    @MessageMapping("/chat.addUser")
+    @SendTo("/topic/messages")
+    public ChatMessage addUser(@Payload ChatMessage message, SimpMessageHeaderAccessor headerAccessor) {
+        // Add username in web socket session
+        headerAccessor.getSessionAttributes().put("username", message.getSender());
+        message.setType(ChatMessage.MessageType.JOIN);
+        message.setContent(message.getSender() + " joined the chat!");
+
+        // Save the event to DB
+        chatService.processMessage(message);
+        return message;
     }
 }
 
