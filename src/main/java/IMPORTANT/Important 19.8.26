@@ -1,0 +1,23 @@
+
+
+--> "if a file moved out of the package then spring cannot detect it"
+
+--> That's true by default, but don't treat it as an absolute rule.
+
+--> You can explicitly configure component scanning, for example with @ComponentScan, to tell Spring to scan other packages.
+
+--> Spring prepares the required functions by looking at the dependency provided.
+
+    Yes — that is the right intuition. ✅
+
+    A more precise way to say it is:
+
+    Spring Boot looks at the dependencies available on the classpath and automatically configures infrastructure that is appropriate for them.
+
+--> But one important distinction
+
+    Spring Boot is not creating arbitrary functions because you added a dependency.
+
+    It's more like:
+
+    "I see these libraries available. Based on that, I know what common configuration is probably needed, so I'll configure it for you unless you override it."
