@@ -10,6 +10,9 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.List;
 import java.util.Map;
@@ -40,6 +43,8 @@ public class ChatController {
         messagingTemplate.convertAndSend("/topic/room/" + message.getRoomId(), message);
     }
 
+
+
     @MessageMapping("/chat/{roomId}/addUser")
     public void addUser(@DestinationVariable String roomId,
                         @Payload ChatMessage message,
@@ -60,5 +65,19 @@ public class ChatController {
 
         chatService.processMessage(message);
         messagingTemplate.convertAndSend("/topic/room/" + message.getRoomId(), message);
+    }
+
+    @DeleteMapping("/history")
+    public ResponseEntity<Long> clearHistory(@RequestParam(defaultValue = "general") String roomId) {
+        long deleted = chatService.clearHistoryForRoom(roomId);
+        return ResponseEntity.ok(deleted);
+    }
+
+    @DeleteMapping("/messages/{id}")
+    public ResponseEntity<Void> deleteMessage(@PathVariable Long id) {
+        if (!chatService.deleteMessageById(id)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.noContent().build();
     }
 }

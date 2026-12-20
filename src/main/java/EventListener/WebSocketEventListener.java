@@ -1,4 +1,4 @@
-package com.example.demo;
+package EventListener;
 
 import com.example.demo.Model.ChatMessage;
 import org.springframework.context.event.EventListener;

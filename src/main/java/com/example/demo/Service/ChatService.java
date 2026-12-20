@@ -30,4 +30,17 @@ public class ChatService {
         }
         chatRepository.save(message);
     }
+
+    public long clearHistoryForRoom(String roomId) {
+        String normalizedRoom = normalizeRoom(roomId);
+        return chatRepository.deleteByRoomId(normalizedRoom);
+    }
+
+    public boolean deleteMessageById(Long id) {
+        if (!chatRepository.existsById(id)) {
+            return false;
+        }
+        chatRepository.deleteById(id);
+        return true;
+    }
 }
