@@ -2,175 +2,568 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Talk2Me - Live Chat</title>
-    <!-- Include SockJS and STOMP libraries -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Talk2Me — Live Chat</title>
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --bg-app: #090d16;
+            --bg-panel: #111827;
+            --bg-sidebar: #0d1321;
+            --bg-elevated: #1e293b;
+            --border: rgba(255, 255, 255, 0.08);
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent: #10b981;
+            --accent-hover: #059669;
+            --accent-soft: rgba(16, 185, 129, 0.14);
+            --sent-bg: linear-gradient(135deg, #059669, #047857);
+            --received-bg: #1e293b;
+        }
+
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
         }
 
         body {
-            background-color: #e5ddd5;
+            background:
+                radial-gradient(circle at 15% 20%, rgba(16, 185, 129, 0.12), transparent 40%),
+                radial-gradient(circle at 85% 80%, rgba(56, 189, 248, 0.10), transparent 40%),
+                var(--bg-app);
+            color: var(--text-primary);
+            height: 100vh;
             display: flex;
             justify-content: center;
             align-items: center;
-            height: 100vh;
-        }
-
-        .chat-container {
-            width: 450px;
-            height: 600px;
-            background-color: #ffffff;
-            border-radius: 12px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
-            display: flex;
-            flex-direction: column;
+            padding: 20px;
             overflow: hidden;
         }
 
-        .chat-header {
-            background-color: #075e54;
-            color: white;
-            padding: 16px;
-            text-align: center;
-            font-size: 1.2rem;
-            font-weight: bold;
+        .app-shell {
+            width: 100%;
+            max-width: 1040px;
+            height: min(740px, 92vh);
+            display: flex;
+            background: var(--bg-panel);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            overflow: hidden;
+            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.55);
         }
 
+        /* ---- Sidebar (Left) ---- */
+        .sidebar {
+            width: 260px;
+            background: var(--bg-sidebar);
+            border-right: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+
+        .brand {
+            padding: 20px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            background: var(--sent-bg);
+            display: grid;
+            place-items: center;
+            font-weight: 700;
+            font-size: 1rem;
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+        }
+
+        .brand-text h1 {
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .brand-text span {
+            font-size: 0.72rem;
+            color: var(--text-muted);
+        }
+
+        .sidebar-section-header {
+            padding: 16px 20px 10px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.72rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+
+        #roomList {
+            list-style: none;
+            padding: 0 12px 16px;
+            overflow-y: auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .room-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            cursor: pointer;
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            font-weight: 500;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+
+        .room-item:hover {
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-primary);
+        }
+
+        .room-item.active {
+            background: var(--accent-soft);
+            color: var(--text-primary);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        .room-hash {
+            color: var(--accent);
+            font-weight: 700;
+        }
+
+        /* ---- Main Chat ---- */
+        .chat-main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+
+        .chat-header {
+            padding: 16px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(17, 24, 39, 0.85);
+            backdrop-filter: blur(10px);
+        }
+
+        .channel-info h2 {
+            font-size: 1rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .channel-hash {
+            color: var(--accent);
+        }
+
+        .channel-info p {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+
+        .connection-pill {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+        }
+
+        .conn-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #f59e0b;
+        }
+
+        .conn-dot.live {
+            background: var(--accent);
+            box-shadow: 0 0 8px var(--accent);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+
+        /* ---- Message Feed ---- */
         .message-area {
             flex: 1;
-            padding: 16px;
+            padding: 20px 24px;
             overflow-y: auto;
-            background-color: #efeae2;
             display: flex;
             flex-direction: column;
+            gap: 12px;
+            scroll-behavior: smooth;
+        }
+
+        .message-area::-webkit-scrollbar,
+        #roomList::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .message-area::-webkit-scrollbar-thumb,
+        #roomList::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+        }
+
+        .system-pill {
+            align-self: center;
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            padding: 4px 12px;
+            border-radius: 999px;
+            margin: 4px 0;
+        }
+
+        .message-row {
+            display: flex;
+            align-items: flex-end;
             gap: 10px;
+            animation: slideIn 0.2s ease;
         }
 
-        /* Message Bubble Container */
+        .message-row.sent {
+            flex-direction: row-reverse;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            display: grid;
+            place-items: center;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #fff;
+            flex-shrink: 0;
+        }
+
         .message-bubble {
-            max-width: 75%;
-            padding: 8px 12px;
-            border-radius: 8px;
-            font-size: 0.95rem;
-            line-height: 1.4;
+            max-width: 68%;
+            padding: 10px 14px;
+            border-radius: 16px;
+            line-height: 1.45;
             word-wrap: break-word;
+            font-size: 0.92rem;
+            position: relative;
+        }
+
+        .message-row.received .message-bubble {
+            background: var(--received-bg);
+            border: 1px solid var(--border);
+            border-bottom-left-radius: 4px;
+            color: var(--text-primary);
+        }
+
+        .message-row.sent .message-bubble {
+            background: var(--sent-bg);
+            border-bottom-right-radius: 4px;
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(16, 185, 129, 0.22);
+        }
+
+        .message-meta {
             display: flex;
-            flex-direction: column;
-            box-shadow: 0 1px 2px rgba(0,0,0,0.1);
-        }
-
-        /* Received messages (Left aligned) */
-        .message-bubble.received {
-            align-self: flex-start;
-            background-color: #ffffff;
-            border-top-left-radius: 0;
-        }
-
-        /* Sent messages (Right aligned) */
-        .message-bubble.sent {
-            align-self: flex-end;
-            background-color: #dcf8c6;
-            border-top-right-radius: 0;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 3px;
         }
 
         .sender-name {
-            font-weight: bold;
-            font-size: 0.75rem;
-            color: #075e54;
-            margin-bottom: 2px;
+            font-size: 0.73rem;
+            font-weight: 600;
+            color: var(--accent);
         }
 
-        .message-text {
-            color: #333333;
+        .message-row.sent .sender-name {
+            color: rgba(255, 255, 255, 0.85);
         }
 
         .message-time {
-            font-size: 0.65rem;
-            color: #888888;
-            align-self: flex-end;
-            margin-top: 4px;
+            font-size: 0.68rem;
+            color: var(--text-muted);
+            white-space: nowrap;
         }
 
-        .input-area {
+        .message-row.sent .message-time {
+            color: rgba(255, 255, 255, 0.72);
+        }
+
+        /* ---- Composer ---- */
+        .composer {
+            padding: 16px 20px;
+            border-top: 1px solid var(--border);
+            background: var(--bg-panel);
             display: flex;
-            padding: 12px;
-            background-color: #f0f0f0;
-            gap: 8px;
+            align-items: center;
+            gap: 10px;
         }
 
-        .input-area input {
-            border: 1px solid #ccc;
-            border-radius: 20px;
-            padding: 10px 14px;
-            outline: none;
+        .composer input {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            border-radius: 12px;
+            padding: 12px 14px;
             font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .composer input::placeholder {
+            color: var(--text-muted);
+        }
+
+        .composer input:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-soft);
         }
 
         #senderInput {
-            width: 30%;
+            width: 150px;
+            flex-shrink: 0;
         }
 
         #contentInput {
             flex: 1;
+            min-width: 0;
         }
 
-        .input-area button {
-            background-color: #128c7e;
-            color: white;
+        .send-btn {
+            background: var(--accent);
+            color: #052e16;
             border: none;
-            border-radius: 20px;
-            padding: 10px 18px;
+            border-radius: 12px;
+            height: 44px;
+            padding: 0 18px;
+            font-weight: 600;
+            font-size: 0.9rem;
             cursor: pointer;
-            font-weight: bold;
-            transition: background-color 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: transform 0.1s ease, background 0.15s ease;
+            flex-shrink: 0;
         }
 
-        .input-area button:hover {
-            background-color: #075e54;
+        .send-btn:hover {
+            background: var(--accent-hover);
+            color: #fff;
+        }
+
+        .send-btn:active {
+            transform: scale(0.96);
+        }
+
+        .send-btn svg {
+            width: 16px;
+            height: 16px;
+        }
+
+        @media (max-width: 720px) {
+            body { padding: 0; }
+            .app-shell {
+                height: 100vh;
+                border-radius: 0;
+                border: none;
+            }
+            .sidebar { display: none; }
+            #senderInput { width: 105px; }
         }
     </style>
 </head>
 <body>
 
-<div class="chat-container">
-    <div class="chat-header">Talk2Me Chat</div>
+<div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-logo">T2</div>
+            <div class="brand-text">
+                <h1>Talk2Me</h1>
+                <span>Multi-Room WebSocket</span>
+            </div>
+        </div>
 
-    <div id="messageArea" class="message-area"></div>
+        <div class="sidebar-section-header">
+            <span>Channels</span>
+        </div>
 
-    <div class="input-area">
-        <input type="text" id="senderInput" placeholder="Name" />
-        <input type="text" id="contentInput" placeholder="Type a message..." onkeypress="handleKeyPress(event)" />
-        <button onclick="sendMessage()">Send</button>
-    </div>
+        <ul id="roomList">
+            <li class="room-item active" data-room="general" onclick="switchRoom('general')"><span class="room-hash">#</span> general</li>
+            <li class="room-item" data-room="backend" onclick="switchRoom('backend')"><span class="room-hash">#</span> backend</li>
+            <li class="room-item" data-room="system-design" onclick="switchRoom('system-design')"><span class="room-hash">#</span> system-design</li>
+            <li class="room-item" data-room="random" onclick="switchRoom('random')"><span class="room-hash">#</span> random</li>
+        </ul>
+    </aside>
+
+    <!-- Main Chat Panel -->
+    <main class="chat-main">
+        <header class="chat-header">
+            <div class="channel-info">
+                <h2><span class="channel-hash">#</span> <span id="activeRoomTitle">general</span></h2>
+                <p>Room-scoped STOMP broadcast • Persistent history</p>
+            </div>
+            <div class="connection-pill">
+                <span id="connDot" class="conn-dot"></span>
+                <span id="connText">Connecting...</span>
+            </div>
+        </header>
+
+        <section id="messageArea" class="message-area"></section>
+
+        <footer class="composer">
+            <input type="text" id="senderInput" placeholder="Your name" maxlength="24" />
+            <input type="text" id="contentInput" placeholder="Message #general..." onkeypress="handleKeyPress(event)" />
+            <button class="send-btn" onclick="sendMessage()">
+                <span>Send</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="22" y1="2" x2="11" y2="13"></line>
+                    <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                </svg>
+            </button>
+        </footer>
+    </main>
 </div>
 
 <script>
+    // =========================================================
+    // [MANAGES CONNECTIONS] Shared client & routing state
+    // =========================================================
     var stompClient = null;
+    var currentSubscription = null;
+    var currentRoom = "general";
     var currentUsername = "";
+
+    // =========================================================
+    // [LOCAL UI] Pure presentation helpers
+    // =========================================================
+    var avatarColors = [
+        "#10b981", "#3b82f6", "#8b5cf6", "#ec4899",
+        "#f59e0b", "#06b6d4", "#ef4444", "#6366f1"
+    ];
+
+    function getAvatarColor(name) {
+        var hash = 0;
+        for (var i = 0; i < name.length; i++) {
+            hash = name.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        return avatarColors[Math.abs(hash) % avatarColors.length];
+    }
+
+    function getInitials(name) {
+        if (!name) return "?";
+        var parts = name.trim().split(/\s+/);
+        if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+
+    // =========================================================
+    // [LOCAL UI] Visual state & room indicator updates
+    // =========================================================
+    function setConnectionStatus(isLive) {
+        var dot = document.getElementById("connDot");
+        var text = document.getElementById("connText");
+        if (isLive) {
+            dot.classList.add("live");
+            text.textContent = "Live";
+        } else {
+            dot.classList.remove("live");
+            text.textContent = "Offline";
+        }
+    }
+
+    function updateRoomUI(roomId) {
+        document.getElementById("activeRoomTitle").textContent = roomId;
+        document.getElementById("contentInput").placeholder = "Message #" + roomId + "...";
+        document.querySelectorAll(".room-item").forEach(function (item) {
+            item.classList.toggle("active", item.getAttribute("data-room") === roomId);
+        });
+    }
+
+    // =========================================================
+    // [MANAGES CONNECTIONS] STOMP & HTTP transport layer
+    // =========================================================
+    function subscribeToRoom(roomId) {
+        if (!stompClient || !stompClient.connected) return;
+
+        if (currentSubscription) {
+            currentSubscription.unsubscribe();
+            currentSubscription = null;
+        }
+
+        currentSubscription = stompClient.subscribe('/topic/room/' + roomId, function (chatMessage) {
+            showChatMessage(JSON.parse(chatMessage.body));
+        });
+    }
+
+    function switchRoom(roomId) {
+        if (!roomId || roomId === currentRoom) return;
+        currentRoom = roomId;
+        updateRoomUI(roomId); // [LOCAL UI]
+        document.getElementById("messageArea").innerHTML = ""; // [LOCAL UI]
+
+        if (stompClient && stompClient.connected) {
+            subscribeToRoom(roomId);
+            fetchHistory(roomId);
+            sendJoinNotification();
+        }
+    }
 
     function connect() {
         var socket = new SockJS('/chat-socket');
         stompClient = Stomp.over(socket);
+        stompClient.debug = null;
 
-        stompClient.connect({}, function (frame) {
-            console.log('Connected: ' + frame);
-
-            // 1. Fetch History from REST API
-            fetchHistory();
-
-            // 2. Subscribe to WebSocket Live Broadcasts
-            stompClient.subscribe('/topic/messages', function (chatMessage) {
-                showChatMessage(JSON.parse(chatMessage.body));
-            });
-
-            // 3. Register user with session if name is filled prior to connect
+        stompClient.connect({}, function () {
+            setConnectionStatus(true); // [LOCAL UI]
+            subscribeToRoom(currentRoom);
+            fetchHistory(currentRoom);
             sendJoinNotification();
+        }, function () {
+            setConnectionStatus(false); // [LOCAL UI]
         });
     }
 
@@ -178,114 +571,124 @@
         var sender = document.getElementById('senderInput').value.trim();
         if (sender && stompClient && stompClient.connected) {
             currentUsername = sender;
-            var joinMessage = {
+            stompClient.send("/app/chat/" + currentRoom + "/addUser", {}, JSON.stringify({
                 sender: sender,
+                roomId: currentRoom,
                 type: 'JOIN'
-            };
-            stompClient.send("/app/chat.addUser", {}, JSON.stringify(joinMessage));
+            }));
         }
     }
 
-    function fetchHistory() {
-        fetch('/history')
-            .then(response => response.json())
-            .then(messages => {
-                messages.forEach(message => showChatMessage(message));
+    function fetchHistory(roomId) {
+        fetch('/history?roomId=' + encodeURIComponent(roomId))
+            .then(function (response) { return response.json(); })
+            .then(function (messages) {
+                var messageArea = document.getElementById("messageArea");
+                messageArea.innerHTML = "";
+                messages.forEach(function (message) { showChatMessage(message); }); // [LOCAL UI]
             });
     }
 
     function sendMessage() {
         var sender = document.getElementById('senderInput').value.trim();
-        var content = document.getElementById('contentInput').value.trim();
+        var contentInput = document.getElementById('contentInput');
+        var content = contentInput.value.trim();
 
         if (!sender || !content) {
-            alert("Please enter both your name and a message.");
+            contentInput.focus(); // [LOCAL UI]
             return;
         }
 
-        // Send JOIN notification first if user hasn't registered yet
         if (sender !== currentUsername) {
             sendJoinNotification();
         }
 
-        var chatMessage = {
+        stompClient.send("/app/chat/" + currentRoom + "/send", {}, JSON.stringify({
             sender: sender,
+            roomId: currentRoom,
             content: content
-        };
+        }));
 
-        stompClient.send("/app/hello", {}, JSON.stringify(chatMessage));
-        document.getElementById('contentInput').value = '';
+        contentInput.value = ''; // [LOCAL UI]
+        contentInput.focus(); // [LOCAL UI]
     }
 
+    // =========================================================
+    // [LOCAL UI] Input handling, DOM rendering & page bootstrap
+    // =========================================================
     function handleKeyPress(event) {
         if (event.key === "Enter") {
-            sendMessage();
+            sendMessage(); // triggers [MANAGES CONNECTIONS]
         }
     }
 
     function showChatMessage(message) {
         var messageArea = document.getElementById("messageArea");
 
-        // Handle System Notifications (JOIN / LEAVE)
         if (message.type === 'JOIN' || message.type === 'LEAVE') {
-            var systemDiv = document.createElement("div");
-            systemDiv.style.textAlign = "center";
-            systemDiv.style.margin = "8px 0";
-            systemDiv.style.fontSize = "0.8rem";
-            systemDiv.style.color = "#666";
-            systemDiv.style.fontStyle = "italic";
-
-            systemDiv.textContent = message.content;
-            messageArea.appendChild(systemDiv);
+            var pill = document.createElement("div");
+            pill.className = "system-pill";
+            pill.textContent = message.content;
+            messageArea.appendChild(pill);
             messageArea.scrollTop = messageArea.scrollHeight;
             return;
         }
 
-        // Regular Chat Messages (Bubble Logic)
         var senderInputVal = document.getElementById('senderInput').value.trim();
+        var isSent = senderInputVal && message.sender &&
+            message.sender.toLowerCase() === senderInputVal.toLowerCase();
+
+        var row = document.createElement("div");
+        row.className = "message-row " + (isSent ? "sent" : "received");
+
+        var avatar = document.createElement("div");
+        avatar.className = "avatar";
+        avatar.style.background = getAvatarColor(message.sender || "?");
+        avatar.textContent = getInitials(message.sender || "?");
+
         var bubble = document.createElement("div");
-        bubble.classList.add("message-bubble");
+        bubble.className = "message-bubble";
 
-        if (senderInputVal && message.sender.toLowerCase() === senderInputVal.toLowerCase()) {
-            bubble.classList.add("sent");
-        } else {
-            bubble.classList.add("received");
-        }
+        var meta = document.createElement("div");
+        meta.className = "message-meta";
 
-        var senderDiv = document.createElement("div");
-        senderDiv.classList.add("sender-name");
+        var senderDiv = document.createElement("span");
+        senderDiv.className = "sender-name";
         senderDiv.textContent = message.sender;
 
-        var contentDiv = document.createElement("div");
-        contentDiv.classList.add("message-text");
-        contentDiv.textContent = message.content;
-
-        var timeDiv = document.createElement("div");
-        timeDiv.classList.add("message-time");
+        var timeDiv = document.createElement("span");
+        timeDiv.className = "message-time";
         timeDiv.textContent = message.formattedTime ? message.formattedTime : "";
 
-        bubble.appendChild(senderDiv);
-        bubble.appendChild(contentDiv);
-        bubble.appendChild(timeDiv);
+        meta.appendChild(senderDiv);
+        meta.appendChild(timeDiv);
 
-        messageArea.appendChild(bubble);
+        var contentDiv = document.createElement("div");
+        contentDiv.textContent = message.content;
+
+        bubble.appendChild(meta);
+        bubble.appendChild(contentDiv);
+
+        row.appendChild(avatar);
+        row.appendChild(bubble);
+
+        messageArea.appendChild(row);
         messageArea.scrollTop = messageArea.scrollHeight;
     }
 
-    // Attach DOM event listeners and connect on page load
-    window.onload = function() {
+    window.onload = function () {
+        updateRoomUI(currentRoom);
         var senderInput = document.getElementById('senderInput');
         if (senderInput) {
-            senderInput.addEventListener('blur', function() {
+            senderInput.addEventListener('blur', function () {
                 var newSender = this.value.trim();
                 if (newSender && newSender !== currentUsername) {
-                    sendJoinNotification();
+                    sendJoinNotification(); // triggers [MANAGES CONNECTIONS]
                 }
             });
         }
-        connect();
+        connect(); // triggers [MANAGES CONNECTIONS]
     };
 </script>
-
 </body>
 </html>
