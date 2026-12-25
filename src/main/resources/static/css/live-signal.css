@@ -1,0 +1,104 @@
+/* Talk2Me "Live Signal" theme (full-screen). Load after style.css */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&display=swap');
+
+:root{
+  --ink:#1b1246;--ink-2:#2a1f63;--ink-text:#ddd8ff;--ink-muted:#a39bd6;
+  --bg:#e9e6fb;--panel:#fbfaff;--line:#e3dff7;--text:#1b1246;--muted:#6a6394;
+  --accent:#5b3df5;--accent-soft:#ece8ff;--recv:#f0edfd;
+  --coral:#ff5d73;--sun:#ffc857;--sea:#2ec4b6;
+  --grad:linear-gradient(120deg,#5b3df5,#b83fd0 55%,#e83f66);
+  --display:'Bricolage Grotesque',var(--font);
+}
+@media (prefers-color-scheme:dark){:root{
+  --ink:#130d33;--ink-2:#221956;--bg:#0b0720;--panel:#171040;--line:#2d2466;
+  --text:#f1efff;--muted:#a9a2d8;--accent:#7a60ff;--accent-soft:#2a2070;--recv:#241b5a;
+}}
+
+/* Full-screen viewport */
+html,body{width:100%;height:100dvh;overflow:hidden}
+body{background:var(--bg);isolation:isolate;padding:0;display:block}
+
+/* Drifting color field behind the app */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(circle at 25% 30%,#5b3df5aa,transparent 32%),
+    radial-gradient(circle at 75% 35%,#ff5d7388,transparent 30%),
+    radial-gradient(circle at 55% 78%,#2ec4b688,transparent 30%);
+  animation:drift 18s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(8%,-6%) rotate(14deg)}}
+
+.shell{
+  width:100vw;
+  max-width:none;
+  height:100dvh;
+  border-radius:0;
+  border:0;
+  box-shadow:none;
+}
+@media (min-width:1280px){
+  .shell{grid-template-columns:330px 1fr}
+}
+
+h2,.me-name,#authTitle,.empty b{font-family:var(--display)}
+
+/* Sidebar */
+.side{background:radial-gradient(120% 55% at 0 0,#4a2bb0,transparent),var(--ink)}
+.avatar{border-radius:13px;box-shadow:0 0 0 2px var(--ink),0 0 0 4px var(--sun)}
+.side-box-label{text-transform:none;letter-spacing:0;font-size:.82rem;color:var(--ink-text)}
+.field{border-radius:12px;transition:border-color .2s,box-shadow .2s}
+.field:focus{border-color:var(--sun);box-shadow:0 0 0 4px #ffc85733;outline:none}
+.btn-soft,.send,.modal-submit{background:var(--grad);background-size:200% 100%;color:#fff;transition:background-position .4s,transform .15s}
+.btn-soft:hover,.send:hover:not(:disabled),.modal-submit:hover{background-position:100% 0;transform:translateY(-2px)}
+.btn-soft:active,.send:active:not(:disabled){transform:scale(.95)}
+.btn-soft,.btn-mini{border-radius:12px}
+.room{border-radius:14px;padding:11px 12px;transition:padding .2s,background .2s}
+.room:hover{padding-left:18px}
+.room .hash{color:var(--sun);opacity:1}
+.room[aria-current="true"]{background:var(--panel);color:var(--text);box-shadow:inset 5px 0 var(--coral)}
+.room[aria-current="true"] .hash{color:var(--accent)}
+.room[aria-current="true"] .lock-tag,.room[aria-current="true"] .unread-pill{background:var(--accent-soft);color:var(--text)}
+.unread-pill{background:var(--coral);animation:ping 1.8s infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 #ff5d73aa}80%,100%{box-shadow:0 0 0 8px #ff5d7300}}
+
+/* Header */
+.main{position:relative}
+.head,.composer,.hint{position:relative;z-index:1}
+.head{padding:18px 24px}
+.head h2{font-size:1.75rem;letter-spacing:-.03em}
+.head h2 .hash{color:var(--coral);display:inline-block;margin-right:3px;transform:rotate(-8deg)}
+.badge{border:0;background:var(--recv)}
+.badge.on i{animation:ping-ok 2s infinite}
+@keyframes ping-ok{0%{box-shadow:0 0 0 0 #16a34aaa}80%,100%{box-shadow:0 0 0 7px #16a34a00}}
+
+/* Messages */
+.signal{position:absolute;left:0;width:100%;pointer-events:none;z-index:0}
+.feed{z-index:1;background:transparent;padding:24px}
+.bubble{border-radius:20px;padding:11px 16px;box-shadow:0 6px 16px -10px #1b124655}
+.msg.recv .bubble{border:1px solid var(--line);border-bottom-left-radius:5px}
+.msg.sent .bubble{background:linear-gradient(135deg,#5b3df5,#a338c9);border-bottom-right-radius:5px}
+.msg.fresh{animation:pop .5s cubic-bezier(.2,1.5,.4,1) both;transform-origin:left bottom}
+.msg.sent.fresh{transform-origin:right bottom}
+@keyframes pop{from{opacity:0;transform:translateY(18px) scale(.6)}}
+.sys{border:1px solid var(--line)}
+.empty b{font-size:1.5rem;margin-bottom:6px}
+
+/* Composer */
+.composer{border-top:0}
+.composer textarea{border:2px solid transparent;border-radius:24px;padding:11px 18px}
+.composer textarea:focus{background:linear-gradient(var(--panel),var(--panel)) padding-box,
+  conic-gradient(from var(--spin),#5b3df5,#ff5d73,#ffc857,#2ec4b6,#5b3df5) border-box;
+  animation:spin 3s linear infinite}
+@property --spin{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes spin{to{--spin:360deg}}
+.send{border-radius:24px;padding:0 26px}
+
+.modal-backdrop{backdrop-filter:blur(10px)}
+.modal{border-radius:24px}
+.modal-backdrop.open .modal{animation:pop .4s cubic-bezier(.2,1.4,.4,1)}
+
+@media (max-width:760px){
+  .head{padding:12px 14px}
+  .head h2{font-size:1.35rem}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before{animation:none!important;transition:none!important}
+}

@@ -1,5 +1,6 @@
 package com.example.demo.Model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -7,7 +8,10 @@ import java.time.format.DateTimeFormatter;
 @Entity
 @Table(
         name = "chat_message",
-        indexes = @Index(name = "idx_room_timestamp", columnList = "room_id, timestamp")
+        indexes = {
+                @Index(name = "idx_room_timestamp", columnList = "room_id, timestamp"),
+                @Index(name = "idx_chat_room_id", columnList = "room_id, id")
+        }
 )
 public class ChatMessage {
 
@@ -24,8 +28,24 @@ public class ChatMessage {
     @Column(name = "room_id", nullable = false)
     private String roomId = "general";
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "room_ref_id",
+            foreignKey = @ForeignKey(name = "fk_chat_message_room")
+    )
+    @JsonIgnore
+    private Room room;
+
     @Column(nullable = false)
     private String sender;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "sender_user_id",
+            foreignKey = @ForeignKey(name = "fk_chat_message_sender_user")
+    )
+    @JsonIgnore
+    private User senderUser;
 
     @Column(columnDefinition = "TEXT")
     private String content;
@@ -59,6 +79,27 @@ public class ChatMessage {
         this.roomId = (roomId == null || roomId.isBlank())
                 ? "general"
                 : roomId.trim().toLowerCase();
+    }
+
+    public Room getRoom() { return room; }
+    public void setRoom(Room room) {
+        this.room = room;
+        if (room != null) {
+            String key = (room.getRoomKey() != null && !room.getRoomKey().isBlank())
+                    ? room.getRoomKey()
+                    : room.getCode();
+            if (key != null && !key.isBlank()) {
+                this.roomId = key.trim().toLowerCase();
+            }
+        }
+    }
+
+    public User getSenderUser() { return senderUser; }
+    public void setSenderUser(User senderUser) {
+        this.senderUser = senderUser;
+        if (senderUser != null && (this.sender == null || this.sender.isBlank())) {
+            this.sender = senderUser.getUsername();
+        }
     }
 
     public MessageType getType() { return type; }
