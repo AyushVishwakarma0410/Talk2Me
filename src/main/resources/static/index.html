@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Talk2Me</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/live-signal.css">
+</head>
+<body>
+<div class="shell" id="shell">
+    <aside class="side">
+        <div class="me">
+            <div class="avatar" id="meAvatar">?</div>
+            <div class="me-text">
+                <div class="me-name" id="meName">Guest</div>
+                <div class="me-sub" id="meSub">Sign in to join rooms</div>
+            </div>
+            <div class="side-actions">
+                <button class="link-btn" id="openAuthBtn" type="button">Account</button>
+                <button class="link-btn" id="logoutBtn" type="button" style="display:none">Out</button>
+            </div>
+        </div>
+
+        <form class="side-box" id="searchEnterForm">
+            <span class="side-box-label">Search & Room Entry</span>
+            <div class="scope-toggle" role="group" aria-label="Room search scope">
+                <button class="scope-btn is-active" id="scopePublicBtn" type="button" aria-pressed="true">Public</button>
+                <button class="scope-btn" id="scopePrivateBtn" type="button" aria-pressed="false">Private</button>
+            </div>
+
+            <div class="row-split">
+                <input class="field" id="searchRoomInput" maxlength="60" autocomplete="off" placeholder="Room code (e.g. deadroom)" aria-label="Room code">
+                <button class="btn-mini" id="searchBtn" type="button">Find</button>
+            </div>
+
+            <div id="publicResultsBox" class="search-results" style="display:none"></div>
+
+            <div id="privateGateBox" class="private-gate" style="display:none">
+                <input class="field" id="hostNameInput" maxlength="60" autocomplete="off" placeholder="Host username (required)" aria-label="Host username">
+                <input class="field" id="specialCodeInput" maxlength="32" autocomplete="off" placeholder="Join code (required)" aria-label="Join code">
+            </div>
+
+            <button class="btn-soft" id="enterRoomBtn" type="submit">Enter Room</button>
+            <div class="status-note" id="searchStatus"></div>
+        </form>
+
+        <h3>
+            <span>My Rooms</span>
+            <button class="link-btn" id="refreshRoomsBtn" type="button">Refresh</button>
+        </h3>
+        <ul class="rooms" id="rooms"></ul>
+
+        <form class="create-box" id="createRoomForm">
+            <span class="side-box-label">Create Room</span>
+            <div class="row-split">
+                <input class="field" id="createRoomInput" maxlength="30" autocomplete="off" placeholder="New room code" aria-label="New room code">
+                <button class="btn-soft" type="submit">Create</button>
+            </div>
+            <label class="check-row">
+                <input type="checkbox" id="createPrivateCheckbox" checked>
+                <span>Private (requires special code & host)</span>
+            </label>
+        </form>
+    </aside>
+
+    <main class="main">
+        <header class="head">
+            <button class="btn-ghost" id="leaveRoomBtn" type="button" style="display:none">Leave room</button>
+            <button class="menu-btn" id="menuBtn" type="button" aria-label="Open rooms">☰</button>
+            <div class="head-title">
+                <h2><span class="hash">#</span><span id="roomTitle">general</span></h2>
+                <div class="room-meta">
+                    <span id="hostInfo">Host: none</span>
+                    <span class="code-chip" id="hostCodeChip" style="display:none"></span>
+                </div>
+            </div>
+            <span class="badge" id="badge"><i></i><span id="badgeText">Reconnecting</span></span>
+            <button class="btn-ghost" id="rotateCodeBtn" type="button" style="display:none">Rotate code</button>
+            <button class="btn-ghost danger" id="clearBtn" type="button">Clear history</button>
+        </header>
+
+        <section class="feed" id="feed" aria-live="polite"></section>
+
+        <form class="composer" id="composer">
+            <textarea id="msgInput" rows="1" maxlength="1000" placeholder="Message #general"></textarea>
+            <button class="send" id="sendBtn" type="submit" disabled>Send</button>
+        </form>
+        <div class="hint">Enter to send · Shift+Enter for a new line</div>
+    </main>
+</div>
+
+<div class="modal-backdrop" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <div class="modal">
+        <h3 id="authTitle" style="font-size:1.05rem;font-weight:800;margin-bottom:12px;">Talk2Me Account</h3>
+        <div class="tabs" role="tablist">
+            <button class="tab" id="tabLogin" type="button" role="tab" aria-selected="true">Login</button>
+            <button class="tab" id="tabRegister" type="button" role="tab" aria-selected="false">Create Account</button>
+        </div>
+        <form id="authForm">
+            <label for="authUsername">Username</label>
+            <input class="input" id="authUsername" required autocomplete="username" placeholder="e.g. alice">
+
+            <div id="emailGroup" style="display:none">
+                <label for="authEmail">Email</label>
+                <input class="input" id="authEmail" type="email" autocomplete="email" placeholder="alice@example.com">
+            </div>
+
+            <label for="authPassword">Password</label>
+            <input class="input" id="authPassword" type="password" required autocomplete="current-password" placeholder="••••••••">
+
+            <div class="modal-err" id="authError"></div>
+            <div class="modal-actions">
+                <button class="modal-cancel" id="closeAuthBtn" type="button">Close</button>
+                <button class="modal-submit" id="authSubmitBtn" type="submit">Login</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="/js/session.js" defer></script>
+<script src="/js/rooms.js" defer></script>
+<script src="/js/stomp.js" defer></script>
+<script src="/js/app.js" defer></script>
+<script src="/js/live-signal.js" defer></script>
+</body>
+</html>
