@@ -7,8 +7,8 @@ import com.example.demo.Model.User;
 import com.example.demo.Repository.UserRepository;
 import com.example.demo.Service.ChatService;
 import com.example.demo.Service.RoomService;
+import java.security.Principal;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -19,6 +19,7 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,148 +49,127 @@ public class ChatController {
     @GetMapping("/history")
     public ResponseEntity<?> getHistory(
             @RequestParam(defaultValue = "general") String roomId,
-            @RequestParam(required = false) String username
+            Authentication authentication
     ) {
-        String normalizedKey = roomService.normalizeKey(roomId);
-        Optional<Room> roomOpt = roomService.findByRoomKey(normalizedKey);
-        if (roomOpt.isPresent() && roomOpt.get().isPrivate()) {
-            User user = findUser(username);
-            if (!roomService.isMember(roomOpt.get(), user)) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("error", "membership required to view private room history"));
-            }
+        Optional<User> userOpt = findUser(authentication);
+        if (userOpt.isEmpty()) {
+            return error(HttpStatus.UNAUTHORIZED, "authentication required");
         }
-        return ResponseEntity.ok(chatService.getHistoryDtoForRoom(normalizedKey));
+
+        String key = roomService.normalizeKey(roomId);
+        Optional<Room> roomOpt = roomService.findByRoomKey(key);
+        if (roomOpt.isPresent() && roomOpt.get().isPrivate()
+                && !roomService.isMember(roomOpt.get(), userOpt.get())) {
+            return error(HttpStatus.FORBIDDEN, "membership required to view private room history");
+        }
+        return ResponseEntity.ok(chatService.getHistoryDtoForRoom(key));
     }
 
     @MessageMapping("/chat/{roomId}/send")
-    public void sendMessage(@DestinationVariable String roomId, @Payload ChatMessage message) {
+    public void sendMessage(
+            @DestinationVariable String roomId,
+            @Payload ChatMessage message,
+            Principal principal
+    ) {
         if (message == null || message.getContent() == null || message.getContent().isBlank()) {
             return;
         }
 
-        String normalizedKey = roomService.normalizeKey(roomId);
-        System.out.println("WS SEND roomId=" + roomId + " norm=" + normalizedKey
-                + " sender=" + message.getSender() + " content=" + message.getContent());
-
-        Optional<Room> roomOpt = roomService.findByRoomKey(normalizedKey);
-        if (roomOpt.isEmpty()) {
-            System.out.println("WS DROP: room not found for key=" + normalizedKey);
+        Optional<User> userOpt = findUser(principal);
+        String key = roomService.normalizeKey(roomId);
+        Optional<Room> roomOpt = roomService.findByRoomKey(key);
+        if (userOpt.isEmpty() || roomOpt.isEmpty()) {
             return;
         }
+        User user = userOpt.get();
         Room room = roomOpt.get();
 
-        Optional<User> userOpt = findUserOptional(message.getSender());
-        if (room.isPrivate()) {
-            if (userOpt.isEmpty() || !roomService.isMember(room, userOpt.get())) {
-                System.out.println("WS DROP: private room membership failed roomKey=" + room.getRoomKey()
-                        + " sender=" + message.getSender() + " userFound=" + userOpt.isPresent());
-                return;
-            }
-        } else if (userOpt.isPresent() && !roomService.canAccessRoom(normalizedKey, userOpt.get())) {
-            System.out.println("WS DROP: public room access denied roomKey=" + room.getRoomKey()
-                    + " sender=" + message.getSender());
+        boolean allowed = room.isPrivate()
+                ? roomService.isMember(room, user)
+                : roomService.canAccessRoom(key, user);
+        if (!allowed) {
             return;
         }
 
-        userOpt.ifPresent(message::setSenderUser);
-        message.setRoomId(room.getRoomKey());
-        message.setType(ChatMessage.MessageType.CHAT);
+        // Never save a client-supplied object: it could carry an existing message's id
+        ChatMessage outgoing = new ChatMessage();
+        outgoing.setContent(message.getContent());
+        outgoing.setSender(user.getUsername());
+        outgoing.setSenderUser(user);
+        outgoing.setRoomId(room.getRoomKey());
+        outgoing.setType(ChatMessage.MessageType.CHAT);
 
-        ChatMessageDto savedDto = chatService.processAndMapMessage(message);
-        messagingTemplate.convertAndSend("/topic/room/" + savedDto.roomId(), savedDto);
+        ChatMessageDto saved = chatService.processAndMapMessage(outgoing);
+        messagingTemplate.convertAndSend("/topic/room/" + saved.roomId(), saved);
     }
+
     @MessageMapping("/chat/{roomId}/addUser")
-    public void addUser(@DestinationVariable String roomId,
-                        @Payload ChatMessage message,
-                        SimpMessageHeaderAccessor headerAccessor) {
-        if (message == null || message.getSender() == null || message.getSender().isBlank()) {
+    public void addUser(
+            @DestinationVariable String roomId,
+            SimpMessageHeaderAccessor headerAccessor,
+            Principal principal
+    ) {
+        Optional<User> userOpt = findUser(principal);
+        String key = roomService.normalizeKey(roomId);
+        Optional<Room> roomOpt = roomService.findByRoomKey(key);
+        if (userOpt.isEmpty() || roomOpt.isEmpty()) {
             return;
         }
-
-        String normalizedKey = roomService.normalizeKey(roomId);
-        String username = message.getSender().trim();
-
-        Map<String, Object> sessionAttrs = headerAccessor.getSessionAttributes();
-        if (sessionAttrs != null) {
-            sessionAttrs.put("username", username);
-            sessionAttrs.put("roomId", normalizedKey);
-        }
-
-        Optional<User> userOpt = findUserOptional(username);
-        if (userOpt.isEmpty()) {
-            return;
-        }
-
         User user = userOpt.get();
-        Optional<Room> roomOpt = roomService.findByRoomKey(normalizedKey);
-        if (roomOpt.isEmpty()) {
-            return;
-        }
         Room room = roomOpt.get();
         if (room.isPrivate() && !roomService.isMember(room, user)) {
             return;
         }
 
-        String role = roomService.isHost(room, user) ? "HOST" : "MEMBER";
-        RoomService.JoinResult joinResult = roomService.joinRoomWithStatus(
-                normalizedKey,
-                user,
-                role
-        );
+        Map<String, Object> sessionAttrs = headerAccessor.getSessionAttributes();
+        if (sessionAttrs != null) {
+            sessionAttrs.put("username", user.getUsername());
+            sessionAttrs.put("roomId", key);
+        }
 
-        if (!joinResult.firstTimeJoin()) {
+        String role = roomService.isHost(room, user) ? "HOST" : "MEMBER";
+        if (!roomService.joinRoomWithStatus(key, user, role).firstTimeJoin()) {
             return;
         }
 
-        message.setSender(username);
-        message.setSenderUser(user);
-        message.setRoomId(room.getRoomKey());
-        message.setType(ChatMessage.MessageType.JOIN);
-        message.setContent(username + " joined #" + room.getName() + "!");
+        ChatMessage joined = new ChatMessage();
+        joined.setSender(user.getUsername());
+        joined.setSenderUser(user);
+        joined.setRoomId(room.getRoomKey());
+        joined.setType(ChatMessage.MessageType.JOIN);
+        joined.setContent(user.getUsername() + " joined #" + room.getName() + "!");
 
-        ChatMessageDto savedDto = chatService.processAndMapMessage(message);
-        messagingTemplate.convertAndSend("/topic/room/" + savedDto.roomId(), savedDto);
+        ChatMessageDto saved = chatService.processAndMapMessage(joined);
+        messagingTemplate.convertAndSend("/topic/room/" + saved.roomId(), saved);
     }
 
     @DeleteMapping("/history")
     public ResponseEntity<?> clearHistory(
             @RequestParam(defaultValue = "general") String roomId,
-            @RequestParam(required = false) String username
+            Authentication authentication
     ) {
-        String normalizedKey = roomService.normalizeKey(roomId);
-        Optional<Room> roomOpt = roomService.findByRoomKey(normalizedKey);
+        Optional<User> userOpt = findUser(authentication);
+        if (userOpt.isEmpty()) {
+            return error(HttpStatus.UNAUTHORIZED, "authentication required");
+        }
+        User requester = userOpt.get();
 
-        if (roomOpt.isPresent()) {
-            Room room = roomOpt.get();
-            if (room.isPrivate() || room.getCreatedBy() != null) {
-                User requester = findUser(username);
-                if (!roomService.isHost(room, requester)) {
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                            .body(Map.of("error", "only the room host can clear history"));
-                }
-            }
+        String key = roomService.normalizeKey(roomId);
+        Optional<Room> roomOpt = roomService.findByRoomKey(key);
+        if (roomOpt.isEmpty()) {
+            return error(HttpStatus.NOT_FOUND, "room not found");
+        }
+        Room room = roomOpt.get();
+        // Rooms without a host, such as general, can't be cleared by anyone
+        if (!roomService.isHost(room, requester)) {
+            return error(HttpStatus.FORBIDDEN, "only the room host can clear history");
         }
 
-        long deleted = chatService.clearHistoryForRoom(normalizedKey);
-
-        LocalDateTime now = LocalDateTime.now();
-        String actor = (username != null && !username.isBlank()) ? username.trim() : "system";
-        Long roomRefId = roomOpt.map(Room::getId).orElse(null);
-        Long actorUserId = findUserOptional(username).map(User::getId).orElse(null);
-
+        long deleted = chatService.clearHistoryForRoom(key);
         ChatMessageDto clearEvent = new ChatMessageDto(
-                null,
-                normalizedKey,
-                roomRefId,
-                actor,
-                actorUserId,
-                "History cleared",
-                "CLEAR",
-                now,
-                ""
-        );
-        messagingTemplate.convertAndSend("/topic/room/" + normalizedKey, clearEvent);
+                null, key, room.getId(), requester.getUsername(), requester.getId(),
+                "History cleared", "CLEAR", LocalDateTime.now(), "");
+        messagingTemplate.convertAndSend("/topic/room/" + key, clearEvent);
 
         return ResponseEntity.ok(deleted);
     }
@@ -197,35 +177,40 @@ public class ChatController {
     @DeleteMapping("/messages/{id}")
     public ResponseEntity<?> deleteMessage(
             @PathVariable Long id,
-            @RequestParam(required = false) String roomId,
-            @RequestParam(required = false) String username
+            Authentication authentication
     ) {
-        if (roomId != null && !roomId.isBlank()) {
-            String normalizedKey = roomService.normalizeKey(roomId);
-            Optional<Room> roomOpt = roomService.findByRoomKey(normalizedKey);
-            if (roomOpt.isPresent() && roomOpt.get().isPrivate()) {
-                User requester = findUser(username);
-                if (!roomService.isHost(roomOpt.get(), requester)) {
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                            .body(Map.of("error", "only the room host can delete messages in a private room"));
-                }
-            }
+        Optional<User> userOpt = findUser(authentication);
+        if (userOpt.isEmpty()) {
+            return error(HttpStatus.UNAUTHORIZED, "authentication required");
         }
+        User requester = userOpt.get();
 
-        if (!chatService.deleteMessageById(id)) {
+        Optional<ChatMessage> messageOpt = chatService.findMessageById(id);
+        if (messageOpt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
+        ChatMessage message = messageOpt.get();
+
+        boolean isAuthor = requester.getUsername().equals(message.getSender());
+        boolean isHost = roomService.findByRoomKey(message.getRoomId())
+                .map(room -> roomService.isHost(room, requester))
+                .orElse(false);
+        if (!isAuthor && !isHost) {
+            return error(HttpStatus.FORBIDDEN, "only the author or room host can delete this message");
+        }
+
+        chatService.deleteMessageById(id);
         return ResponseEntity.noContent().build();
     }
 
-    private Optional<User> findUserOptional(String username) {
-        if (username == null || username.isBlank()) {
-            return Optional.empty();
-        }
-        return userRepository.findByUsername(username.trim().toLowerCase(Locale.ROOT));
+    private ResponseEntity<?> error(HttpStatus status, String text) {
+        return ResponseEntity.status(status).body(Map.of("error", text));
     }
 
-    private User findUser(String username) {
-        return findUserOptional(username).orElse(null);
+    private Optional<User> findUser(Principal principal) {
+        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
+            return Optional.empty();
+        }
+        return userRepository.findByUsername(principal.getName().trim().toLowerCase(Locale.ROOT));
     }
 }

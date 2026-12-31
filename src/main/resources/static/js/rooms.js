@@ -154,10 +154,14 @@
     var query = state.currentUser && state.currentUser.username
       ? ('?username=' + encodeURIComponent(state.currentUser.username))
       : '';
-    return fetch('/api/rooms' + query)
+    return T2M.apiFetch('/api/rooms' + query)
       .then(function (res) {
+        if (res.status === 401) {
+          T2M.clearSession(false);
+          throw new Error('401');
+        }
         if (!res.ok) throw new Error(res.status);
-        return res.json();
+        return T2M.parseBody(res);
       })
       .then(function (list) {
         if (Array.isArray(list) && list.length) {
@@ -188,8 +192,8 @@
     var tasks = state.rooms.map(function (r) {
       var key = roomKeyOf(r);
       if (!key) return Promise.resolve();
-      return fetch('/api/rooms/' + encodeURIComponent(key) + '/unread?username=' + encodeURIComponent(username))
-        .then(function (res) { return res.ok ? res.json() : null; })
+      return T2M.apiFetch('/api/rooms/' + encodeURIComponent(key) + '/unread?username=' + encodeURIComponent(username))
+        .then(function (res) { return res.ok ? T2M.parseBody(res) : null; })
         .then(function (data) {
           if (data) state.unreadMap[key] = data.unreadCount || 0;
         })
@@ -206,7 +210,7 @@
     clearTimeout(state.readTimers[normalized]);
     state.readTimers[normalized] = setTimeout(function () {
       if (!hasRoomKey(normalized)) return;
-      fetch('/api/rooms/' + encodeURIComponent(normalized) + '/read', {
+      T2M.apiFetch('/api/rooms/' + encodeURIComponent(normalized) + '/read', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -244,10 +248,10 @@
         ? '&username=' + encodeURIComponent(state.currentUser.username)
         : '');
 
-    fetch('/api/rooms/search' + query)
+    T2M.apiFetch('/api/rooms/search' + query)
       .then(function (res) {
-        return res.json().then(function (data) {
-          if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return T2M.parseBody(res).then(function (data) {
+          if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
           return data;
         });
       })
@@ -313,14 +317,14 @@
         if (!confirm('Leave #' + label + '? You will need the host code to enter again.')) return;
 
         var leavingKey = normalizeKey(state.room);
-        fetch('/api/rooms/' + encodeURIComponent(leavingKey) + '/leave', {
+        T2M.apiFetch('/api/rooms/' + encodeURIComponent(leavingKey) + '/leave', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: state.currentUser.username })
         })
           .then(function (res) {
-            return res.json().then(function (data) {
-              if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            return T2M.parseBody(res).then(function (data) {
+              if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
               return data;
             });
           })
@@ -361,7 +365,7 @@
           return;
         }
 
-        fetch('/api/rooms/enter-private', {
+        T2M.apiFetch('/api/rooms/enter-private', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -372,8 +376,8 @@
           })
         })
           .then(function (res) {
-            return res.json().then(function (data) {
-              if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            return T2M.parseBody(res).then(function (data) {
+              if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
               return data;
             });
           })
@@ -390,14 +394,14 @@
         return;
       }
 
-      fetch('/api/rooms/' + encodeURIComponent(targetKey) + '/enter', {
+      T2M.apiFetch('/api/rooms/' + encodeURIComponent(targetKey) + '/enter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: state.currentUser.username, code: '' })
       })
         .then(function (res) {
-          return res.json().then(function (data) {
-            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+          return T2M.parseBody(res).then(function (data) {
+            if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
             return data;
           });
         })
@@ -420,7 +424,7 @@
       }
 
       $('createRoomInput').value = '';
-      fetch('/api/rooms', {
+      T2M.apiFetch('/api/rooms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -431,8 +435,8 @@
         })
       })
         .then(function (res) {
-          return res.json().then(function (data) {
-            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+          return T2M.parseBody(res).then(function (data) {
+            if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
             return data;
           });
         })
@@ -461,14 +465,14 @@
       var targetKey = normalizeKey(state.room);
       if (!targetKey) return;
 
-      fetch('/api/rooms/' + encodeURIComponent(targetKey) + '/rotate-code', {
+      T2M.apiFetch('/api/rooms/' + encodeURIComponent(targetKey) + '/rotate-code', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: state.currentUser.username })
       })
         .then(function (res) {
-          return res.json().then(function (data) {
-            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+          return T2M.parseBody(res).then(function (data) {
+            if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
             return data;
           });
         })
