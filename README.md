@@ -1,6 +1,4 @@
-### v2.0.0
-- Multi-instance private rooms (`room_key` isolation + `created_by` host FKs)
-- Two-factor private entry via `/api/rooms/enter-private` and join-code rotation
-- `room_members` tracking with `409 Conflict` host-departure guards
-- Persistent `JOIN`/`LEAVE` events broadcast to `/topic/room/{roomKey}`
-- Read-cursor/unread sync, stale-state cleanup, scoped search, and modular static frontend (`index.html`, `css/`, `js/`)
+### v3.0.0
+- JWT authentication with `JwtAuthenticationFilter` and consistent `401`/`403` JSON error handling
+- Private-room history ACLs: membership required for `GET /history` and host privileges required for `DELETE /history`
+- Environment-based configuration for database credentials (`DB_USERNAME`, `DB_PASSWORD`) and JWT signing secrets
