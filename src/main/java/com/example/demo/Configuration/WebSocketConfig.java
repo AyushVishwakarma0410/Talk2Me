@@ -1,28 +1,37 @@
 package com.example.demo.Configuration;
+
 import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
-
 @Configuration
-@EnableWebSocketMessageBroker// 1. Tells Spring: "Turn on the Intercom system"
+@EnableWebSocketMessageBroker
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
+    private final WebSocketAuthInterceptor authInterceptor;
+
+    public WebSocketConfig(WebSocketAuthInterceptor authInterceptor) {
+        this.authInterceptor = authInterceptor;
+    }
+
     @Override
-    public void registerStompEndpoints(StompEndpointRegistry registry){
-        // Add .withSockJS() at the very end of the chain
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
         registry.addEndpoint("/chat-socket")
-                .setAllowedOriginPatterns("*") // Change .setAllowedOrigins to .setAllowedOriginPatterns
+                .setAllowedOriginPatterns("*")
                 .withSockJS();
     }
+
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        // 3. The "Prefix" for sending messages TO the server
         registry.setApplicationDestinationPrefixes("/app");
-
-        // 4. The "Topic" where users LISTEN for new messages
         registry.enableSimpleBroker("/topic");
+    }
+
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(authInterceptor);
     }
 }

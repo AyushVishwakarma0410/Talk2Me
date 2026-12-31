@@ -1,6 +1,6 @@
 (function (global) {
   var T2M = global.T2M;
-  var $ = T2M.$;
+  var $= T2M.$;
   var state = T2M.state;
   var session = T2M.session;
 
@@ -23,17 +23,14 @@
       meta.hostUsername.toLowerCase() === state.currentUser.username.toLowerCase());
 
     $('rotateCodeBtn').style.display = isHost ? '' : 'none';
-    if ($('leaveRoomBtn')) {
-      $('leaveRoomBtn').style.display = (meta && isPrivateRoom && !isHost && state.currentUser) ? '' : 'none';
+    if ($('leaveRoomBtn')) {$('leaveRoomBtn').style.display = (meta && isPrivateRoom && !isHost && state.currentUser) ? '' : 'none';
     }
     $('clearBtn').style.display = (meta && (!isPrivateRoom || isHost)) ? '' : 'none';
 
     if (isHost && meta && meta.joinCode) {
-      $('hostCodeChip').style.display = '';
-      $('hostCodeChip').textContent = 'Code: ' + meta.joinCode;
+      $('hostCodeChip').style.display = '';$('hostCodeChip').textContent = 'Code: ' + meta.joinCode;
     } else {
-      $('hostCodeChip').style.display = 'none';
-      $('hostCodeChip').textContent = '';
+      $('hostCodeChip').style.display = 'none';$('hostCodeChip').textContent = '';
     }
   }
 
@@ -124,8 +121,15 @@
         ? '&username=' + encodeURIComponent(state.currentUser.username)
         : '');
 
-    fetch('/history' + q)
-      .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+    T2M.apiFetch('/history' + q)
+      .then(function (res) {
+        if (res.status === 401) {
+          T2M.clearSession(true);
+          throw new Error('401');
+        }
+        if (!res.ok) throw new Error(res.status);
+        return T2M.parseBody(res);
+      })
       .then(function (list) {
         if (token !== state.historyToken) return;
         state.loadingHistory = false;
@@ -133,7 +137,7 @@
         state.seenIds = {};
         state.lastMessageId = null;
 
-        list.forEach(function (m) { render(m, true); });
+        (Array.isArray(list) ? list : []).forEach(function (m) { render(m, true); });
         state.liveBuffer.forEach(function (m) {
           var incomingKey = (m.roomId || '').trim().toLowerCase();
           if (!incomingKey || incomingKey === r) render(m, false);
@@ -144,14 +148,19 @@
         T2M.scrollDown();
         if (state.lastMessageId) T2M.markReadBackend(r, state.lastMessageId);
       })
-      .catch(function () {
+      .catch(function (err) {
         if (token !== state.historyToken) return;
         state.loadingHistory = false;
         state.liveBuffer = [];
         state.feed.innerHTML = '';
-        state.feed.appendChild(T2M.el('div', 'empty', 'Couldn’t load history. Check that the server is running, or sign in for private rooms.'));
+        var msg = (err && err.message === '401')
+          ? 'Session expired. Sign in again to view room history.'
+          : 'Couldn’t load history. Check that the server is running, or sign in for private rooms.';
+        state.feed.appendChild(T2M.el('div', 'empty', msg));
       })
-      .then(function () { if (token === state.historyToken) state.feed.classList.remove('loading'); });
+      .then(function () {
+        if (token === state.historyToken) state.feed.classList.remove('loading');
+      });
   }
 
   function activateRoom(r, opts) {
@@ -192,20 +201,22 @@
     T2M.updateSend();
   });
 
-  $('openAuthBtn').addEventListener('click', function () { T2M.openAuth('login'); });
-  $('closeAuthBtn').addEventListener('click', T2M.closeAuth);
-  $('tabLogin').addEventListener('click', function () { T2M.openAuth('login'); });
-  $('tabRegister').addEventListener('click', function () { T2M.openAuth('register'); });
-  $('authForm').addEventListener('submit', T2M.submitAuth);
-  $('logoutBtn').addEventListener('click', function () {
-    state.currentUser = null;
-    session.del('t2m_auth');
+  $('openAuthBtn').addEventListener('click', function () { T2M.openAuth('login'); });$('closeAuthBtn').addEventListener('click', T2M.closeAuth);
+  $('tabLogin').addEventListener('click', function () { T2M.openAuth('login'); });$('tabRegister').addEventListener('click', function () { T2M.openAuth('register'); });
+  $('authForm').addEventListener('submit', T2M.submitAuth);$('logoutBtn').addEventListener('click', function () {
+    var rt = state.refreshToken || session.get('t2m_refresh_token');
+    if (rt) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: rt })
+      }).catch(function () {});
+    }
     state.unreadMap = {};
     state.room = 'general';
     session.set('t2m_room', state.room);
-    T2M.renderMe();
+    T2M.clearSession(true);
     T2M.fetchRooms().then(function () { activateRoom('general', { skipJoin: true }); });
-    T2M.openAuth('login');
   });
 
   T2M.bindRoomEvents();
@@ -216,11 +227,17 @@
     var q = state.currentUser && state.currentUser.username
       ? ('?roomId=' + encodeURIComponent(state.room) + '&username=' + encodeURIComponent(state.currentUser.username))
       : ('?roomId=' + encodeURIComponent(state.room));
-    fetch('/history' + q, { method: 'DELETE' })
+    T2M.apiFetch('/history' + q, { method: 'DELETE' })
       .then(function (res) {
-        if (!res.ok) return res.json().catch(function () { return {}; }).then(function (d) {
-          throw new Error(d.error || ('HTTP ' + res.status));
-        });
+        if (res.status === 401) {
+          T2M.clearSession(true);
+          throw new Error('Session expired');
+        }
+        if (!res.ok) {
+          return T2M.parseBody(res).then(function (d) {
+            throw new Error(d.message || d.error || ('HTTP ' + res.status));
+          });
+        }
         state.feed.innerHTML = '';
         state.seenIds = {};
         state.lastMessageId = null;
@@ -229,7 +246,7 @@
       .catch(function (err) { alert('Couldn’t clear the history: ' + err.message); });
   });
 
-  $('menuBtn').addEventListener('click', function () { $('shell').classList.toggle('nav-open'); });
+  $('menuBtn').addEventListener('click', function () {$('shell').classList.toggle('nav-open'); });
 
   // Boot
   T2M.renderMe();

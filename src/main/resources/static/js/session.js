@@ -19,6 +19,8 @@
     connectEpoch: 0,
     room: 'general',
     currentUser: null,
+    accessToken: null,
+    refreshToken: null,
     authMode: 'login',
     rooms: [{ roomKey: 'general', code: 'general', name: 'General', isPrivate: false, requiresCode: false, hostUsername: null, joinCode: null }],
     unreadMap: {},
@@ -30,11 +32,108 @@
     readTimers: {}
   };
 
+  var refreshPromise = null;
+
   try {
     var rawUser = session.get('t2m_auth');
     if (rawUser) state.currentUser = JSON.parse(rawUser);
+    state.accessToken = session.get('t2m_access_token') || null;
+    state.refreshToken = session.get('t2m_refresh_token') || null;
     state.room = (session.get('t2m_room') || 'general').trim().toLowerCase() || 'general';
   } catch (e) {}
+
+  function getAccessToken() {
+    return state.accessToken || session.get('t2m_access_token') || null;
+  }
+
+  function getRefreshToken() {
+    return state.refreshToken || session.get('t2m_refresh_token') || null;
+  }
+
+  function setTokens(accessToken, refreshToken) {
+    state.accessToken = accessToken || null;
+    if (accessToken) session.set('t2m_access_token', accessToken);
+    else session.del('t2m_access_token');
+
+    if (refreshToken !== undefined) {
+      state.refreshToken = refreshToken || null;
+      if (refreshToken) session.set('t2m_refresh_token', refreshToken);
+      else session.del('t2m_refresh_token');
+    }
+  }
+
+  function clearSession(openModal) {
+    state.currentUser = null;
+    state.unreadMap = {};
+    state.seenIds = {};
+    setTokens(null, null);
+    session.del('t2m_auth');
+    renderMe();
+    if (openModal) openAuth('login');
+  }
+
+  function parseBody(res) {
+    return res.text().then(function (txt) {
+      if (!txt) return {};
+      try { return JSON.parse(txt); } catch (e) { return { message: txt }; }
+    });
+  }
+
+  function refreshAccessToken() {
+    if (refreshPromise) return refreshPromise;
+    var rt = getRefreshToken();
+    if (!rt) return Promise.resolve(false);
+
+    refreshPromise = fetch('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: rt })
+    })
+      .then(function (res) {
+        return parseBody(res).then(function (data) {
+          if (!res.ok || !data.accessToken) {
+            throw new Error(data.message || data.error || 'Refresh failed');
+          }
+          setTokens(data.accessToken, data.refreshToken !== undefined ? data.refreshToken : rt);
+          return true;
+        });
+      })
+      .catch(function () {
+        if (getRefreshToken() === rt) {
+          clearSession(false);
+        }
+        return false;
+      })
+      .finally(function () {
+        refreshPromise = null;
+      });
+
+    return refreshPromise;
+  }
+
+  function apiFetch(url, options, _retried) {
+    var opts = Object.assign({}, options || {});
+    var headers = new Headers(opts.headers || {});
+    var token = getAccessToken();
+
+    if (token && !headers.has('Authorization')) {
+      headers.set('Authorization', 'Bearer ' + token);
+    }
+    if (opts.body && typeof opts.body === 'string' && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    opts.headers = headers;
+
+    return fetch(url, opts).then(function (res) {
+      if (res.status === 401 && !_retried && url.indexOf('/api/auth/') !== 0 && getRefreshToken()) {
+        return refreshAccessToken().then(function (refreshed) {
+          if (refreshed) return apiFetch(url, options, true);
+          return res;
+        });
+      }
+      return res;
+    });
+  }
 
   function color(name) {
     var h = 0;
@@ -84,7 +183,7 @@
       $('meSub').textContent = 'Sign in to join rooms';
       $('logoutBtn').style.display = 'none';
     }
-    if (global.T2M.renderRoomHeader) global.T2M.renderRoomHeader();
+    if (global.T2M && global.T2M.renderRoomHeader) global.T2M.renderRoomHeader();
   }
 
   function openAuth(mode) {
@@ -121,16 +220,21 @@
       body: JSON.stringify(payload)
     })
       .then(function (res) {
-        return res.json().then(function (data) {
-          if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return parseBody(res).then(function (data) {
+          if (!res.ok) throw new Error(data.message || data.error || ('HTTP ' + res.status));
           return data;
         });
       })
-      .then(function (user) {
+      .then(function (authData) {
+        var user = authData.user || authData;
         state.currentUser = user;
+        state.unreadMap = {};
+        state.seenIds = {};
+        setTokens(authData.accessToken || null, authData.refreshToken || null);
         session.set('t2m_auth', JSON.stringify(user));
         renderMe();
         closeAuth();
+
         global.T2M.fetchRooms().then(function () {
           var key = (state.room || 'general').trim().toLowerCase() || 'general';
           if (global.T2M.hasRoomKey && !global.T2M.hasRoomKey(key)) {
@@ -156,6 +260,13 @@
     $: $,
     session: session,
     state: state,
+    getAccessToken: getAccessToken,
+    getRefreshToken: getRefreshToken,
+    setTokens: setTokens,
+    clearSession: clearSession,
+    parseBody: parseBody,
+    refreshAccessToken: refreshAccessToken,
+    apiFetch: apiFetch,
     color: color,
     initials: initials,
     slug: slug,
