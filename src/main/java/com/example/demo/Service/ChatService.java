@@ -56,6 +56,11 @@ public class ChatService {
                 .map(ChatMessage::getId);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<ChatMessage> findMessageById(Long id) {
+        return chatRepository.findById(id);
+    }
+
     public ChatMessage processMessage(ChatMessage message) {
         String normalizedKey = normalizeRoomKey(message.getRoomId());
         Room room = roomService.findByRoomKey(normalizedKey)

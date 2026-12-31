@@ -5,11 +5,9 @@ import com.example.demo.Dto.RoomDtos.CreateRoomRequest;
 import com.example.demo.Dto.RoomDtos.EnterPrivateRoomRequest;
 import com.example.demo.Dto.RoomDtos.EnterRoomRequest;
 import com.example.demo.Dto.RoomDtos.EnterRoomResponse;
-import com.example.demo.Dto.RoomDtos.JoinRoomRequest;
 import com.example.demo.Dto.RoomDtos.MarkReadRequest;
 import com.example.demo.Dto.RoomDtos.MemberResponse;
 import com.example.demo.Dto.RoomDtos.RoomResponse;
-import com.example.demo.Dto.RoomDtos.RotateCodeRequest;
 import com.example.demo.Dto.RoomDtos.RotateCodeResponse;
 import com.example.demo.Dto.RoomDtos.SearchRoomResponse;
 import com.example.demo.Dto.RoomDtos.UnreadResponse;
@@ -20,6 +18,7 @@ import com.example.demo.Model.User;
 import com.example.demo.Repository.UserRepository;
 import com.example.demo.Service.ChatService;
 import com.example.demo.Service.RoomService;
+import java.security.Principal;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/rooms")
@@ -57,9 +57,9 @@ public class RoomController {
     }
 
     @GetMapping
-    public List<RoomResponse> listRooms(@RequestParam(required = false) String username) {
+    public List<RoomResponse> listRooms(Principal principal) {
+        User user = currentUser(principal);
         roomService.ensureDefaultRoom();
-        User user = findUser(username);
         return roomService.listVisibleRooms(user).stream()
                 .map(room -> toRoomResponse(room, user))
                 .toList();
@@ -69,93 +69,56 @@ public class RoomController {
     public ResponseEntity<?> searchRoom(
             @RequestParam String code,
             @RequestParam(defaultValue = "public") String scope,
-            @RequestParam(required = false) String username
+            Principal principal
     ) {
-        if (code == null || code.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "room code is required"));
+        User user = currentUser(principal);
+        if (isBlank(code)) {
+            return error(HttpStatus.BAD_REQUEST, "room code is required");
         }
-
-        String normalizedScope = scope == null ? "public" : scope.trim().toLowerCase(Locale.ROOT);
-        if ("private".equals(normalizedScope)) {
+        if ("private".equalsIgnoreCase(scope.trim())) {
             return ResponseEntity.ok(List.of());
         }
-
-        User user = findUser(username);
-        List<SearchRoomResponse> result = roomService.searchPublicRooms(code).stream()
+        return ResponseEntity.ok(roomService.searchPublicRooms(code).stream()
                 .map(room -> toSearchResponse(room, user))
-                .toList();
-        return ResponseEntity.ok(result);
+                .toList());
     }
 
     @PostMapping("/enter-private")
-    public ResponseEntity<?> enterPrivateRoom(@RequestBody EnterPrivateRoomRequest request) {
-        if (request == null
-                || isBlank(request.username())
-                || isBlank(request.code())
-                || isBlank(request.hostUsername())
-                || isBlank(request.joinCode())) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("error", "username, room code, host username, and join code are required"));
+    public ResponseEntity<?> enterPrivateRoom(
+            @RequestBody EnterPrivateRoomRequest request,
+            Principal principal
+    ) {
+        User user = currentUser(principal);
+        if (request == null || isBlank(request.code())
+                || isBlank(request.hostUsername()) || isBlank(request.joinCode())) {
+            return error(HttpStatus.BAD_REQUEST, "room code, host username, and join code are required");
         }
 
-        User user = findUser(request.username());
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
+        RoomService.EnterResult result = roomService.enterPrivateRoom(
+                request.code(), request.hostUsername(), request.joinCode(), user);
+        if (result.status() != RoomService.EnterStatus.OK) {
+            return error(HttpStatus.FORBIDDEN, "invalid room code, host username, or join code");
         }
-
-        RoomService.EnterResult enterResult = roomService.enterPrivateRoom(
-                request.code(),
-                request.hostUsername(),
-                request.joinCode(),
-                user
-        );
-
-        if (enterResult.status() != RoomService.EnterStatus.OK) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                    .body(Map.of("error", "invalid room code, host username, or join code"));
-        }
-
-        return buildEnterResponse(enterResult, user);
+        return buildEnterResponse(result, user);
     }
 
     @PostMapping("/{roomKey}/leave")
-    public ResponseEntity<?> leaveRoom(
-            @PathVariable String roomKey,
-            @RequestBody JoinRoomRequest request
-    ) {
-        if (request == null || isBlank(request.username())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "username is required"));
-        }
-
-        User user = findUser(request.username());
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
-        }
-
+    public ResponseEntity<?> leaveRoom(@PathVariable String roomKey, Principal principal) {
+        User user = currentUser(principal);
         Optional<Room> roomOpt = roomService.findByRoomKey(roomKey);
         if (roomOpt.isEmpty()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "room not found"));
+            return error(HttpStatus.NOT_FOUND, "room not found");
         }
-
         Room room = roomOpt.get();
         if (roomService.isHost(room, user)) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("error", "host cannot leave a private room without transferring ownership"));
+            return error(HttpStatus.CONFLICT,
+                    "host cannot leave a private room without transferring ownership");
         }
 
         boolean left = roomService.leaveRoom(room.getRoomKey(), user);
         if (left) {
-            ChatMessage leaveMsg = new ChatMessage();
-            leaveMsg.setSender(user.getUsername());
-            leaveMsg.setSenderUser(user);
-            leaveMsg.setRoomId(room.getRoomKey());
-            leaveMsg.setType(ChatMessage.MessageType.LEAVE);
-            leaveMsg.setContent(user.getUsername() + " left #" + room.getName() + "!");
-
-            ChatMessageDto savedDto = chatService.processAndMapMessage(leaveMsg);
-            messagingTemplate.convertAndSend("/topic/room/" + savedDto.roomId(), savedDto);
+            announce(room, user, ChatMessage.MessageType.LEAVE, "left");
         }
-
         return ResponseEntity.ok(Map.of(
                 "roomKey", room.getRoomKey(),
                 "code", room.getCode(),
@@ -165,192 +128,137 @@ public class RoomController {
     }
 
     @PostMapping
-    public ResponseEntity<?> createRoom(@RequestBody CreateRoomRequest request) {
-        String rawCode = (request != null && request.code() != null && !request.code().isBlank())
-                ? request.code()
-                : (request != null ? request.name() : null);
-        if (rawCode == null || rawCode.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "room name is required"));
-        }
-
-        User creator = findUser(request.creatorUsername());
-        if (request.isPrivate() && creator == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "host account is required for private rooms"));
+    public ResponseEntity<?> createRoom(
+            @RequestBody CreateRoomRequest request,
+            Principal principal
+    ) {
+        User creator = currentUser(principal);
+        String rawCode = request == null ? null
+                : (!isBlank(request.code()) ? request.code() : request.name());
+        if (isBlank(rawCode)) {
+            return error(HttpStatus.BAD_REQUEST, "room name is required");
         }
 
         Room room = roomService.createRoomInstance(
-                rawCode,
-                request.name(),
-                creator,
-                request.isPrivate()
-        );
+                rawCode, request.name(), creator, request.isPrivate());
         return ResponseEntity.status(HttpStatus.CREATED).body(toRoomResponse(room, creator));
     }
 
     @PostMapping("/{roomKey}/enter")
     public ResponseEntity<?> enterRoom(
             @PathVariable String roomKey,
-            @RequestBody EnterRoomRequest request
+            @RequestBody(required = false) EnterRoomRequest request,
+            Principal principal
     ) {
-        if (request == null || isBlank(request.username())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "username is required"));
-        }
-
-        User user = findUser(request.username());
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
-        }
-
-        RoomService.EnterResult enterResult = roomService.enterRoomWithCode(roomKey, request.code(), user);
-        return switch (enterResult.status()) {
-            case NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "room not found"));
-            case INVALID_CODE -> ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "invalid special code"));
-            case OK -> buildEnterResponse(enterResult, user);
+        User user = currentUser(principal);
+        String code = request == null ? null : request.code();
+        RoomService.EnterResult result = roomService.enterRoomWithCode(roomKey, code, user);
+        return switch (result.status()) {
+            case NOT_FOUND -> error(HttpStatus.NOT_FOUND, "room not found");
+            case INVALID_CODE -> error(HttpStatus.FORBIDDEN, "invalid special code");
+            case OK -> buildEnterResponse(result, user);
         };
     }
 
-    private ResponseEntity<?> buildEnterResponse(RoomService.EnterResult enterResult, User user) {
-        Room room = enterResult.room();
-        RoomMember member = enterResult.joinResult().member();
-        boolean firstTimeJoin = enterResult.joinResult().firstTimeJoin();
-
-        if (firstTimeJoin) {
-            ChatMessage joinMsg = new ChatMessage();
-            joinMsg.setSender(user.getUsername());
-            joinMsg.setSenderUser(user);
-            joinMsg.setRoomId(room.getRoomKey());
-            joinMsg.setType(ChatMessage.MessageType.JOIN);
-            joinMsg.setContent(user.getUsername() + " joined #" + room.getName() + "!");
-
-            ChatMessageDto savedDto = chatService.processAndMapMessage(joinMsg);
-            messagingTemplate.convertAndSend("/topic/room/" + savedDto.roomId(), savedDto);
-        }
-
-        return ResponseEntity.ok(new EnterRoomResponse(
-                room.getRoomKey(),
-                room.getCode(),
-                user.getUsername(),
-                member.getRole(),
-                firstTimeJoin,
-                member.getLastReadMessageId()
-        ));
-    }
-
     @PostMapping("/{roomKey}/rotate-code")
-    public ResponseEntity<?> rotateCode(
-            @PathVariable String roomKey,
-            @RequestBody RotateCodeRequest request
-    ) {
-        if (request == null || isBlank(request.username())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "username is required"));
-        }
-        User requester = findUser(request.username());
-        if (requester == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
-        }
-
+    public ResponseEntity<?> rotateCode(@PathVariable String roomKey, Principal principal) {
+        User requester = currentUser(principal);
         try {
             Optional<Room> updated = roomService.rotateJoinCode(roomKey, requester);
             if (updated.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "room not found"));
+                return error(HttpStatus.NOT_FOUND, "room not found");
             }
             Room room = updated.get();
             return ResponseEntity.ok(new RotateCodeResponse(
-                    room.getRoomKey(),
-                    room.getCode(),
-                    requester.getUsername(),
-                    room.getJoinCode()
-            ));
+                    room.getRoomKey(), room.getCode(), requester.getUsername(), room.getJoinCode()));
         } catch (SecurityException ex) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", ex.getMessage()));
+            return error(HttpStatus.FORBIDDEN, ex.getMessage());
         }
     }
 
     @GetMapping("/{roomKey}/unread")
-    public ResponseEntity<?> getUnread(
-            @PathVariable String roomKey,
-            @RequestParam String username
-    ) {
-        User user = findUser(username);
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
-        }
-
-        String normalizedKey = roomService.normalizeKey(roomKey);
-        long unread = roomService.getUnreadCount(normalizedKey, user);
-        return ResponseEntity.ok(new UnreadResponse(normalizedKey, user.getUsername(), unread));
+    public ResponseEntity<?> getUnread(@PathVariable String roomKey, Principal principal) {
+        User user = currentUser(principal);
+        String key = roomService.normalizeKey(roomKey);
+        return ResponseEntity.ok(new UnreadResponse(
+                key, user.getUsername(), roomService.getUnreadCount(key, user)));
     }
 
     @PostMapping("/{roomKey}/read")
     public ResponseEntity<?> markRead(
             @PathVariable String roomKey,
-            @RequestBody MarkReadRequest request
+            @RequestBody MarkReadRequest request,
+            Principal principal
     ) {
-        if (request == null || isBlank(request.username()) || request.messageId() == null) {
-            return ResponseEntity.badRequest().body(Map.of("error", "username and messageId are required"));
+        User user = currentUser(principal);
+        if (request == null || request.messageId() == null) {
+            return error(HttpStatus.BAD_REQUEST, "messageId is required");
         }
-
-        User user = findUser(request.username());
-        if (user == null) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "user not found"));
-        }
-
         return roomService.markAsRead(roomKey, user, request.messageId())
                 .<ResponseEntity<?>>map(member -> ResponseEntity.ok(toMemberResponse(member, user)))
-                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "room not found")));
+                .orElseGet(() -> error(HttpStatus.NOT_FOUND, "room not found"));
+    }
+
+    private ResponseEntity<?> buildEnterResponse(RoomService.EnterResult result, User user) {
+        Room room = result.room();
+        RoomMember member = result.joinResult().member();
+        boolean firstTimeJoin = result.joinResult().firstTimeJoin();
+        if (firstTimeJoin) {
+            announce(room, user, ChatMessage.MessageType.JOIN, "joined");
+        }
+        return ResponseEntity.ok(new EnterRoomResponse(
+                room.getRoomKey(), room.getCode(), user.getUsername(),
+                member.getRole(), firstTimeJoin, member.getLastReadMessageId()));
+    }
+
+    private void announce(Room room, User user, ChatMessage.MessageType type, String verb) {
+        ChatMessage message = new ChatMessage();
+        message.setSender(user.getUsername());
+        message.setSenderUser(user);
+        message.setRoomId(room.getRoomKey());
+        message.setType(type);
+        message.setContent(user.getUsername() + " " + verb + " #" + room.getName() + "!");
+
+        ChatMessageDto saved = chatService.processAndMapMessage(message);
+        messagingTemplate.convertAndSend("/topic/room/" + saved.roomId(), saved);
+    }
+
+    private User currentUser(Principal principal) {
+        if (principal == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return userRepository.findByUsername(principal.getName().toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    }
+
+    private ResponseEntity<?> error(HttpStatus status, String text) {
+        return ResponseEntity.status(status).body(Map.of("error", text));
     }
 
     private boolean isBlank(String value) {
         return value == null || value.isBlank();
     }
 
-    private User findUser(String username) {
-        if (username == null || username.isBlank()) {
-            return null;
-        }
-        return userRepository.findByUsername(username.trim().toLowerCase(Locale.ROOT)).orElse(null);
-    }
-
     private RoomResponse toRoomResponse(Room room, User requester) {
         String hostUsername = room.getCreatedBy() != null ? room.getCreatedBy().getUsername() : null;
-        boolean exposeJoinCode = roomService.isHost(room, requester);
         return new RoomResponse(
-                room.getId(),
-                room.getRoomKey(),
-                room.getCode(),
-                room.getName(),
-                room.isPrivate(),
-                room.isPrivate(),
-                hostUsername,
-                exposeJoinCode ? room.getJoinCode() : null,
-                room.getCreatedAt()
-        );
+                room.getId(), room.getRoomKey(), room.getCode(), room.getName(),
+                room.isPrivate(), room.isPrivate(), hostUsername,
+                roomService.isHost(room, requester) ? room.getJoinCode() : null,
+                room.getCreatedAt());
     }
 
     private SearchRoomResponse toSearchResponse(Room room, User user) {
-        boolean isHost = roomService.isHost(room, user);
-        boolean isMember = roomService.isMember(room, user);
         String hostUsername = room.getCreatedBy() != null ? room.getCreatedBy().getUsername() : null;
         return new SearchRoomResponse(
-                room.getId(),
-                room.getRoomKey(),
-                room.getCode(),
-                room.getName(),
-                room.isPrivate(),
-                room.isPrivate(),
-                hostUsername,
-                isMember,
-                isHost
-        );
+                room.getId(), room.getRoomKey(), room.getCode(), room.getName(),
+                room.isPrivate(), room.isPrivate(), hostUsername,
+                roomService.isMember(room, user), roomService.isHost(room, user));
     }
 
     private MemberResponse toMemberResponse(RoomMember member, User user) {
         return new MemberResponse(
-                user.getId(),
-                user.getUsername(),
-                member.getRole(),
-                member.getLastReadMessageId(),
-                member.getLastReadAt()
-        );
+                user.getId(), user.getUsername(), member.getRole(),
+                member.getLastReadMessageId(), member.getLastReadAt());
     }
 }

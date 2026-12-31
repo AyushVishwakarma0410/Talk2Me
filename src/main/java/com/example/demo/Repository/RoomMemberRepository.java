@@ -24,4 +24,6 @@ public interface RoomMemberRepository extends JpaRepository<RoomMember, Long> {
     @Modifying
     @Query("DELETE FROM RoomMember rm WHERE rm.room.id = :roomId AND rm.user.id = :userId")
     int deleteByRoomIdAndUserId(@Param("roomId") Long roomId, @Param("userId") Long userId);
+
+    boolean existsByRoomAndUser(Room room, User user);
 }

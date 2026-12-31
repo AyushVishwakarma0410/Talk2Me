@@ -377,7 +377,9 @@ public class RoomService {
             return Optional.empty();
         }
         Room room = roomOpt.get();
-
+        if (room.isPrivate() && !isMember(room, user)) {
+            return Optional.empty();
+        }
         RoomMember member = roomMemberRepository.findByRoom_IdAndUser_Id(room.getId(), user.getId())
                 .orElseGet(() -> joinRoom(normalizedKey, user, "MEMBER"));
 
@@ -395,6 +397,9 @@ public class RoomService {
         String normalizedKey = normalizeKey(roomKey);
         Optional<Room> roomOpt = roomRepository.findByRoomKey(normalizedKey);
         if (roomOpt.isEmpty()) {
+            return 0L;
+        }
+        if (roomOpt.get().isPrivate() && !isMember(roomOpt.get(), user)) {
             return 0L;
         }
 
